@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "ChaseDB.Playground": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:62143;http://localhost:62144"
+    }
+  }
+}

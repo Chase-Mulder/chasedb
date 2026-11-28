@@ -1,0 +1,32 @@
+@* Draws one query-plan step and, recursively, the steps that feed it. *@
+<li class="plan-node @Css">
+    <div class="plan-line">
+        <span class="plan-op">@Node.Operation</span>
+        @if (Node.Detail.Length > 0)
+        {
+            <span class="plan-detail">@Node.Detail</span>
+        }
+        <span class="plan-rows">@Node.ActualRows.ToString("N0") rows</span>
+    </div>
+    @if (Node.Children.Count > 0)
+    {
+        <ul class="plan-children">
+            @foreach (var child in Node.Children)
+            {
+                <PlanTree Node="child" />
+            }
+        </ul>
+    }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public PlanNode Node { get; set; } = default!;
+
+    private string Css => Node.Operation switch
+    {
+        "Seq Scan" => "is-scan",
+        "Index Seek" or "Index Range Scan" => "is-index",
+        _ when Node.Operation.EndsWith("Join") => "is-join",
+        _ => ""
+    };
+}

@@ -1,0 +1,39 @@
+@* Shows the route a B+ tree lookup took, one level per row, root at the top. *@
+<div class="btree">
+    <div class="btree-head">
+        <div>
+            <div class="eyebrow">B+ tree lookup</div>
+            <div class="btree-title"><code>@Trace.IndexName</code> on <code>@($"{Trace.Table}({Trace.Column})")</code></div>
+        </div>
+        <div class="btree-facts">
+            <span><b>@Trace.Height</b> levels</span>
+            <span><b>@Trace.NodeCount.ToString("N0")</b> nodes</span>
+            <span><b>@Trace.KeyCount.ToString("N0")</b> keys</span>
+        </div>
+    </div>
+
+    <p class="btree-lookup">Looking for <code>@Trace.Lookup</code></p>
+
+    <ol class="btree-levels">
+        @foreach (var level in Trace.Levels)
+        {
+            <li class="btree-level @(level.IsLeaf ? "is-leaf" : "")">
+                <div class="btree-label">
+                    <span class="btree-depth">@(level.Depth == 0 ? "Root" : level.IsLeaf ? "Leaf" : $"Level {level.Depth + 1}")</span>
+                    <span class="btree-count">@level.KeyCount key@(level.KeyCount == 1 ? "" : "s")</span>
+                </div>
+                <div class="btree-node">
+                    @foreach (var key in level.Keys)
+                    {
+                        <span class="btree-key @(key.Highlight ? "hit" : "") @(key.Text.Contains('…') ? "more" : "")">@key.Text</span>
+                    }
+                </div>
+                <div class="btree-note">@level.Note</div>
+            </li>
+        }
+    </ol>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IndexTrace Trace { get; set; } = default!;
+}

@@ -1,0 +1,342 @@
+@using System.Diagnostics
+@inject IJSRuntime JS
+
+<div class="page">
+    <header class="masthead">
+        <div class="brand">
+            <div class="logo" aria-hidden="true">db</div>
+            <div>
+                <h1>ChaseDB</h1>
+                <p class="tagline">A SQL database I'm building from scratch in C#. It's running in your browser right now, with no server.</p>
+            </div>
+        </div>
+        <nav class="links">
+            <a href="@Links.Repo" target="_blank" rel="noopener">Source on GitHub</a>
+            @if (!string.IsNullOrEmpty(Links.Video))
+            {
+                <a href="@Links.Video" target="_blank" rel="noopener">Watch the video</a>
+            }
+            <a href="@Links.Home">More projects</a>
+        </nav>
+    </header>
+
+    @if (_db is null)
+    {
+        <section class="loading">
+            <div class="boot-bar"><span></span></div>
+            <p>Building a demo online store: 5,000 customers, 400 products, 50,000 orders…</p>
+        </section>
+    }
+    else
+    {
+        <div class="layout">
+            <aside class="sidebar">
+                <section class="panel tour">
+                    <div class="eyebrow">Guided tour</div>
+                    <h2>See the index do its job</h2>
+                    <ol class="steps">
+                        @for (int i = 0; i < Tour.Steps.Length; i++)
+                        {
+                            int n = i;
+                            var step = Tour.Steps[n];
+                            <li class="@(n == _step ? "active" : "") @(n < _step ? "done" : "")">
+                                <button @onclick="() => RunStep(n)">
+                                    <span class="step-num">@(n + 1)</span>
+                                    <span class="step-title">@step.Title</span>
+                                </button>
+                            </li>
+                        }
+                    </ol>
+                </section>
+
+                <section class="panel schema">
+                    <div class="eyebrow">Tables</div>
+                    @foreach (var table in _db.Tables)
+                    {
+                        <details>
+                            <summary>
+                                <span class="t-name">@table.Name</span>
+                                <span class="t-rows">@table.RowCount.ToString("N0")</span>
+                            </summary>
+                            <ul class="cols">
+                                @foreach (var col in table.Columns)
+                                {
+                                    <li><span>@col.Name</span><span class="type">@col.Type.ToString().ToUpperInvariant()</span></li>
+                                }
+                            </ul>
+                            <div class="idx-list">
+                                @foreach (var idx in table.Indexes)
+                                {
+                                    <span class="idx">@idx.Name (@idx.ColumnName)</span>
+                                }
+                            </div>
+                            <button class="link-btn" @onclick="() => Load(table.Name)">SELECT * FROM @table.Name</button>
+                        </details>
+                    }
+                    <button class="reset" @onclick="Reset">Reset the database</button>
+                </section>
+            </aside>
+
+            <main class="workspace">
+                @if (_step >= 0)
+                {
+                    <section class="narration">
+                        <div class="eyebrow">Step @(_step + 1) of @Tour.Steps.Length</div>
+                        <p>@Tour.Steps[_step].Explanation</p>
+                        @if (_step < Tour.Steps.Length - 1)
+                        {
+                            <button class="next" @onclick="() => RunStep(_step + 1)">Next: @Tour.Steps[_step + 1].Title →</button>
+                        }
+                    </section>
+                }
+
+                <section class="editor-card">
+                    <textarea id="sql-editor" spellcheck="false" rows="@EditorRows" @bind="_sql" @bind:event="oninput" aria-label="SQL editor"></textarea>
+                    <div class="editor-bar">
+                        <span class="hint">Ctrl + Enter to run · try SELECT, JOIN, GROUP BY, CREATE INDEX, EXPLAIN</span>
+                        <button id="run-btn" class="run" @onclick="RunEditor" disabled="@_running">@(_running ? "Running…" : "Run query")</button>
+                    </div>
+                </section>
+
+                @if (_error is not null)
+                {
+                    <section class="error"><b>Error:</b> @_error</section>
+                }
+
+                @foreach (var msg in _messages)
+                {
+                    <section class="message">@msg</section>
+                }
+
+                @if (_result is not null && _error is null)
+                {
+                    <section class="stats">
+                        <div class="stat">
+                            <span class="stat-num">@_result.Rows.Count.ToString("N0")</span>
+                            <span class="stat-label">rows returned</span>
+                        </div>
+                        <div class="stat key">
+                            <span class="stat-num">@_result.Stats.RowsExamined.ToString("N0")</span>
+                            <span class="stat-label">rows examined</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-num">@_result.Stats.IndexNodeVisits.ToString("N0")</span>
+                            <span class="stat-label">index nodes visited</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-num">@FormatMs(_result.Stats.ElapsedMs)</span>
+                            <span class="stat-label">in your browser</span>
+                        </div>
+                    </section>
+
+                    @if (_comparison is { } cmp)
+                    {
+                        <section class="compare">
+                            <div>
+                                <span class="was">@cmp.Before.RowsExamined.ToString("N0")</span>
+                                <span class="arrow">→</span>
+                                <span class="now">@cmp.After.RowsExamined.ToString("N0")</span>
+                                <span>rows examined for the same query</span>
+                            </div>
+                            <div class="factor">@cmp.Factor</div>
+                        </section>
+                    }
+
+                    @if (_result.Plan is not null)
+                    {
+                        <div class="insight @(_result.IndexTrace is null ? "single" : "")">
+                            <section class="panel plan">
+                                <div class="eyebrow">Query plan <span class="muted">(read bottom-up)</span></div>
+                                <ul class="plan-root"><PlanTree Node="_result.Plan" /></ul>
+                            </section>
+                            @if (_result.IndexTrace is not null)
+                            {
+                                <section class="panel">
+                                    <BTreePath Trace="_result.IndexTrace" />
+                                </section>
+                            }
+                        </div>
+                    }
+
+                    @if (_result.IsQuery && _result.Kind != "EXPLAIN")
+                    {
+                        <section class="panel results">
+                            <div class="eyebrow">Results
+                                @if (_result.Rows.Count > MaxRows)
+                                {
+                                    <span class="muted">showing the first @MaxRows of @_result.Rows.Count.ToString("N0")</span>
+                                }
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            @foreach (var col in _result.Columns)
+                                            {
+                                                <th>@col</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var row in _result.Rows.Take(MaxRows))
+                                        {
+                                            <tr>
+                                                @foreach (var v in row)
+                                                {
+                                                    <td class="@(Values.IsNumber(v) ? "num" : "") @(v is null ? "null" : "")">@Values.Display(v)</td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    }
+                }
+            </main>
+        </div>
+
+        <section class="how">
+            <div class="eyebrow">How a query runs</div>
+            <h2>Four stages, all hand-written</h2>
+            <ol class="pipeline">
+                <li><b>Lexer</b><span>Turns the SQL text into tokens: keywords, names, numbers, strings and symbols.</span></li>
+                <li><b>Parser</b><span>A recursive-descent parser builds a syntax tree, handling operator precedence and clear error messages.</span></li>
+                <li><b>Planner</b><span>Chooses how to find rows: a full scan, a B+ tree seek, or a range scan. For joins it picks an index nested loop, a hash join, or a nested loop.</span></li>
+                <li><b>Executor</b><span>Streams rows through filters, joins, GROUP BY, ORDER BY and LIMIT, counting every row it touches.</span></li>
+            </ol>
+            <div class="next-up">
+                <div class="eyebrow">Coming next</div>
+                <p>Saving pages to disk · transactions with a write-ahead log · stored procedures · concurrent writers and locking · a REST API in front of the engine</p>
+            </div>
+        </section>
+    }
+
+    <footer>Built by Chase Mulder in C# and Blazor WebAssembly. The store data is randomly generated and the people in it are made up.</footer>
+</div>
+
+@code {
+    private const int MaxRows = 100;
+
+    private Database? _db;
+    private string _sql = "SELECT * FROM orders LIMIT 10;";
+    private QueryResult? _result;
+    private string? _error;
+    private List<string> _messages = [];
+    private bool _running;
+    private int _step = -1;
+    private Comparison? _comparison;
+
+    // Remembers how expensive each query was the last time, to show the before/after.
+    private readonly Dictionary<string, QueryStats> _history = new();
+
+    private sealed record Comparison(QueryStats Before, QueryStats After)
+    {
+        public string Factor => After.RowsExamined == 0
+            ? "the index answered it without reading the table"
+            : $"{(double)Before.RowsExamined / After.RowsExamined:N0}× less work";
+    }
+
+    private int EditorRows => Math.Clamp(_sql.Count(c => c == '\n') + 2, 3, 14);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(30); // let the loading message paint before the heavy work
+        _db = StoreSeed.CreateDemo();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_db is not null) await JS.InvokeVoidAsync("chasedb.init", "sql-editor", "run-btn");
+    }
+
+    private async Task RunStep(int n)
+    {
+        if (_db is null) return;
+        _step = n;
+        var step = Tour.Steps[n];
+        foreach (var setup in step.Setup)
+        {
+            try { _db.Execute(setup); } catch (SqlException) { /* setup is best-effort */ }
+        }
+        _sql = step.Sql;
+        await Run();
+    }
+
+    private async Task RunEditor()
+    {
+        _step = -1;
+        await Run();
+    }
+
+    private void Load(string table)
+    {
+        _sql = $"SELECT * FROM {table} LIMIT 20;";
+        _ = RunEditor();
+    }
+
+    private async Task Run()
+    {
+        if (_db is null || _running) return;
+        _running = true;
+        StateHasChanged();
+        await Task.Delay(1); // show "Running…" first
+
+        _error = null;
+        _messages = [];
+        _comparison = null;
+        try
+        {
+            var results = _db.ExecuteScript(_sql);
+            if (results.Count == 0)
+            {
+                _result = null;
+                _messages.Add("Nothing to run. Type a SQL statement above.");
+            }
+            else
+            {
+                foreach (var r in results.Where(r => r.Message is not null)) _messages.Add(r.Message!);
+                _result = results.LastOrDefault(r => r.Plan is not null || r.IsQuery);
+
+                if (_result is not null && _result.Kind == "SELECT")
+                {
+                    string key = Normalize(_sql);
+                    if (_history.TryGetValue(key, out var before) && before.RowsExamined > _result.Stats.RowsExamined * 2)
+                        _comparison = new Comparison(before, _result.Stats);
+                    _history[key] = _result.Stats;
+                }
+            }
+        }
+        catch (SqlException ex)
+        {
+            _error = ex.Message;
+            _result = null;
+        }
+        catch (Exception ex)
+        {
+            _error = "Internal error: " + ex.Message;
+            _result = null;
+        }
+        _running = false;
+    }
+
+    private async Task Reset()
+    {
+        _db = null;
+        _result = null;
+        _messages = [];
+        _error = null;
+        _history.Clear();
+        _comparison = null;
+        _step = -1;
+        StateHasChanged();
+        await Task.Delay(30);
+        _db = StoreSeed.CreateDemo();
+        _messages.Add("Database reset to the original demo store.");
+    }
+
+    private static string Normalize(string sql) =>
+        string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd(';').ToLowerInvariant();
+
+    private static string FormatMs(double ms) => ms < 1 ? "<1 ms" : ms < 1000 ? $"{ms:N0} ms" : $"{ms / 1000:N1} s";
+}

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ChaseDB.Engine/ChaseDB.Engine.csproj" />
+    <Project Path="src/ChaseDB.Playground/ChaseDB.Playground.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ChaseDB.Tests/ChaseDB.Tests.csproj" />
+  </Folder>
+</Solution>
